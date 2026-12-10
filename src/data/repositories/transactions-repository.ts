@@ -269,8 +269,8 @@ export function createTransactionsRepository(db: SqlExecutor) {
     },
 
     /**
-     * The two sides of the most recent currency exchange, by posting date. The
-     * form offers its rate as a suggestion for the next exchange.
+     * The two sides of the most recent currency exchange, or loan entry settled in
+     * another currency, by posting date. The form offers its rate as a suggestion.
      */
     async lastExchange(): Promise<{
       fromCurrency: string;
@@ -289,8 +289,7 @@ export function createTransactionsRepository(db: SqlExecutor) {
            FROM transactions t
            JOIN ledger_lines s ON s.transaction_id = t.id AND s.role = 'source'
            JOIN ledger_lines d ON d.transaction_id = t.id AND d.role = 'destination'
-          WHERE t.deleted_at IS NULL AND t.kind = 'transfer' AND t.debt_action IS NULL
-            AND s.currency <> d.currency
+          WHERE t.deleted_at IS NULL AND t.kind = 'transfer' AND s.currency <> d.currency
           ORDER BY t.posted_date DESC, t.created_at DESC, t.rowid DESC
           LIMIT 1`,
       );

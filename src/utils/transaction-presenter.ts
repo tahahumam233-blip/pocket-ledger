@@ -23,7 +23,10 @@ export type TransactionPresentation = {
   neutral: boolean;
   /** The party involved, for loans and for entries posted on account. */
   person: Account | null;
-  /** For a currency exchange: its rate, such as "1 USD = 1,310 IQD". */
+  /**
+   * For a currency exchange, or a loan entry settled in another currency: its
+   * rate, such as "1 USD = 1,310 IQD".
+   */
   rate: string | null;
   /** For an expense split with parties: your own share and each party's receivable. */
   split: {
@@ -87,18 +90,42 @@ export function presentTransaction(
     const moneyLine = lineByRole(lines, toPerson ? 'source' : 'destination');
     const person = personLine ? (lookup.accounts.get(personLine.accountId) ?? null) : null;
     const moneyAccount = moneyLine ? lookup.accounts.get(moneyLine.accountId) : undefined;
+    // Settled in another currency: the cash moved in one, the party's balance in the other.
+    const crossLines =
+      personLine && moneyLine && personLine.currency !== moneyLine.currency
+        ? { personLine, moneyLine }
+        : null;
+    const quote = crossLines
+      ? quoteFromAmounts(
+          crossLines.personLine.amountMinor,
+          crossLines.personLine.currency,
+          crossLines.moneyLine.amountMinor,
+          crossLines.moneyLine.currency,
+        )
+      : null;
+    const rate = quote ? describeRate(quote) : null;
     return {
       title: DEBT_TITLES[action](person?.name ?? 'party'),
-      subtitle: [moneyAccount?.name, note].filter(Boolean).join(' · '),
+      subtitle: [moneyAccount?.name, rate, note].filter(Boolean).join(' · '),
       icon: DEBT_ACTION_INFO[action].icon,
       color: person?.color ?? colors.transfer,
-      amounts: moneyLine
-        ? [{ amountMinor: moneyLine.amountMinor, currency: moneyLine.currency }]
-        : [],
+      amounts: [
+        ...(crossLines
+          ? [
+              {
+                amountMinor: Math.abs(crossLines.personLine.amountMinor),
+                currency: crossLines.personLine.currency,
+              },
+            ]
+          : []),
+        ...(moneyLine
+          ? [{ amountMinor: moneyLine.amountMinor, currency: moneyLine.currency }]
+          : []),
+      ],
       kindLabel: DEBT_ACTION_INFO[action].label,
       neutral: true,
       person,
-      rate: null,
+      rate,
       split: null,
     };
   }

@@ -118,7 +118,9 @@ export default function PersonScreen() {
       params: { kind: 'debt', personId: account.id, action: suggestDebtAction(direction, balance) },
     });
 
-  const settleUp = () => {
+  /** The other currency, for settling this balance with money in it. */
+  const otherCurrency = currencies.find((code) => code !== currency);
+  const settleUp = (cashCurrency?: string) => {
     if (balance === 0) return;
     router.push({
       pathname: '/transaction/new',
@@ -128,6 +130,7 @@ export default function PersonScreen() {
         action: balance > 0 ? 'collect' : 'repay',
         amount: minorToDecimalString(Math.abs(balance), getCurrency(currency).fractionDigits),
         currency,
+        ...(cashCurrency ? { cashCurrency } : {}),
       },
     });
   };
@@ -256,7 +259,15 @@ export default function PersonScreen() {
             label={`Settle ${currency} balance`}
             icon="checkmark-done"
             size="sm"
-            onPress={settleUp}
+            onPress={() => settleUp()}
+          />
+        ) : null}
+        {balance !== 0 && otherCurrency ? (
+          <Chip
+            label={`Settle in ${otherCurrency}`}
+            icon="swap-horizontal"
+            size="sm"
+            onPress={() => settleUp(otherCurrency)}
           />
         ) : null}
       </View>

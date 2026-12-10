@@ -620,8 +620,8 @@ describe.each(DRIVERS)('with %s', (_name, makeDriver) => {
         currency: 'USD',
         amountMinor: 10000,
         cashChangeMinor: -10000,
-        receivedCurrency: 'IQD',
-        receivedMinor: 131000,
+        otherCurrency: 'IQD',
+        otherMinor: 131000,
         rate: '1 USD = 1,310 IQD',
         incomeMinor: 0,
         expenseMinor: 0,
@@ -1366,6 +1366,150 @@ describe.each(DRIVERS)('with %s', (_name, makeDriver) => {
       const stored = await services.ledger.getTransaction(loan.id);
       expect(stored?.debtAction).toBe('borrow');
       expect(stored?.lines.map((line) => line.amountMinor).reduce((a, b) => a + b, 0)).toBe(0);
+    });
+
+    it('settles a dinar payable in dollars at a rate, atomically and without mixing currencies', async () => {
+      const { safe, ali } = await withPeople();
+      await debt('borrow', ali.id, safe.id, 159000, '2026-10-05', 'IQD');
+      expect(await balance(ali.id, 'IQD')).toBe(-159000);
+
+      const settle = (cashAmountMinor: number, postedDate = '2026-10-20') => ({
+        kind: 'debt' as const,
+        action: 'repay' as const,
+        personId: ali.id,
+        accountId: safe.id,
+        currency: 'IQD',
+        amountMinor: 159000,
+        cashCurrency: 'USD',
+        cashAmountMinor,
+        postedDate,
+        note: '',
+      });
+      const repaid = await services.ledger.createTransaction(settle(10000));
+      expect(repaid.lines.map((line) => [line.accountId, line.currency, line.amountMinor])).toEqual(
+        [
+          [safe.id, 'USD', -10000],
+          [ali.id, 'IQD', 159000],
+        ],
+      );
+      // The dinar payable is cleared and the dollars leave the safe; no dollar debt appears.
+      expect(await balance(ali.id, 'IQD')).toBe(0);
+      expect(await balance(ali.id, 'USD')).toBe(0);
+      expect(await balance(safe.id, 'USD')).toBe(80000);
+      expect(await balance(safe.id, 'IQD')).toBe(2159000);
+      let home = await services.queries.home();
+      expect(home.totals).toEqual({ USD: 90000, IQD: 2159000 });
+      expect(home.debts.youOwe).toEqual({ USD: 5000 });
+      expect(home.debts.owedToYou).toEqual({});
+      // Its rate is offered for the next exchange or settlement.
+      expect(home.lastExchangeRate).toEqual({ base: 'USD', quote: 'IQD', rate: '1590' });
+
+      // Not income or spending in either currency, and not listed as an exchange.
+      for (const currency of ['USD', 'IQD']) {
+        const report = await services.queries.monthReport({ year: 2026, month: 10 }, currency);
+        expect(report.summary.expense).toBe(0);
+        expect(report.summary.income).toBe(0);
+      }
+      expect(await repos.transactions.list({ kinds: ['transfer'], exchanges: 'only' })).toEqual([]);
+      expect((await services.queries.transactions({ debts: 'only' })).map((t) => t.id)).toContain(
+        repaid.id,
+      );
+
+      // The dinar statement shows the cash and the rate; the dollar statement stays empty.
+      const statement = await services.queries.personStatement(ali.id, 'IQD');
+      expect(statement.entries.map((entry) => [entry.description, entry.balanceMinor])).toEqual([
+        ['Loan received into Safe', -159000],
+        ['Repayment made from Safe: $100.00 at 1 USD = 1,590 IQD', 0],
+      ]);
+      expect((await services.queries.personStatement(ali.id, 'USD')).entries).toHaveLength(0);
+
+      // Editing changes both sides together, and can turn it into a dinar settlement.
+      await services.ledger.updateTransaction(repaid.id, settle(10600));
+      expect(await balance(safe.id, 'USD')).toBe(79400);
+      expect(await balance(ali.id, 'IQD')).toBe(0);
+      expect((await services.queries.home()).lastExchangeRate?.rate).toBe('1500');
+      await services.ledger.updateTransaction(repaid.id, {
+        ...settle(0),
+        cashCurrency: undefined,
+        cashAmountMinor: undefined,
+      });
+      expect(await balance(safe.id, 'USD')).toBe(90000);
+      expect(await balance(safe.id, 'IQD')).toBe(2000000);
+      expect(await balance(ali.id, 'IQD')).toBe(0);
+      expect((await services.queries.home()).lastExchangeRate).toBeNull();
+      await services.ledger.updateTransaction(repaid.id, settle(10000));
+      const stored = await services.ledger.getTransaction(repaid.id);
+      expect(stored?.lines.map((line) => [line.currency, line.amountMinor])).toEqual([
+        ['USD', -10000],
+        ['IQD', 159000],
+      ]);
+
+      // Deleting removes both sides; restoring brings both back.
+      await services.ledger.deleteTransaction(repaid.id);
+      expect(await balance(ali.id, 'IQD')).toBe(-159000);
+      expect(await balance(safe.id, 'USD')).toBe(90000);
+      expect((await services.queries.home()).lastExchangeRate).toBeNull();
+      await services.ledger.restoreTransaction(repaid.id);
+      expect(await balance(ali.id, 'IQD')).toBe(0);
+      expect(await balance(safe.id, 'USD')).toBe(80000);
+
+      // The ledger export tells it in dinars, with the dollars and the rate beside it.
+      const document = await services.exporter.ledgerExport('Pocket Ledger');
+      const row = document.entries.find((item) => item.id === repaid.id);
+      expect(row).toMatchObject({
+        type: 'Repayment made',
+        description: 'Repayment made to Ali in USD at 1 USD = 1,590 IQD',
+        account: 'Safe',
+        party: 'Ali',
+        currency: 'IQD',
+        amountMinor: 159000,
+        cashChangeMinor: 0,
+        partyChangeMinor: 159000,
+        otherCurrency: 'USD',
+        otherMinor: -10000,
+        rate: '1 USD = 1,590 IQD',
+        incomeMinor: 0,
+        expenseMinor: 0,
+      });
+      // Each currency balances on its own through Currency exchange.
+      expect(
+        document.journal
+          .filter((line) => line.entryId === repaid.id)
+          .map((line) => [line.account, line.currency, line.debitMinor, line.creditMinor]),
+      ).toEqual([
+        ['Ali', 'IQD', 159000, 0],
+        ['Currency exchange', 'USD', 10000, 0],
+        ['Safe', 'USD', 0, 10000],
+        ['Currency exchange', 'IQD', 0, 159000],
+      ]);
+      for (const currency of document.currencies) {
+        const rows = document.trialBalance.filter((item) => item.currency === currency);
+        expect(rows.reduce((sum, item) => sum + item.debitMinor, 0)).toBe(
+          rows.reduce((sum, item) => sum + item.creditMinor, 0),
+        );
+      }
+      expect(document.parties.find((party) => party.name === 'Ali')?.balances.IQD ?? 0).toBe(0);
+
+      // A backup brings the settlement back with both currencies.
+      home = await services.queries.home();
+      const backup = await services.backup.create();
+      const otherRepos = await initializeDatabase(await makeDriver());
+      const other = createAppServices({
+        repos: otherRepos,
+        files: new FakeFileStore(),
+        clock: fixedClock,
+        newId,
+      });
+      await other.backup.restore(backup.content);
+      expect(await other.ledger.getBalance(ali.id, 'IQD')).toBe(0);
+      expect(await other.ledger.getBalance(safe.id, 'USD')).toBe(80000);
+      expect((await other.queries.home()).lastExchangeRate).toEqual(home.lastExchangeRate);
+      const restored = await other.ledger.getTransaction(repaid.id);
+      expect(restored?.lines.map((line) => [line.currency, line.amountMinor])).toEqual([
+        ['USD', -10000],
+        ['IQD', 159000],
+      ]);
+      await otherRepos.driver.close();
     });
 
     it('rejects debts with your own account as the person and transfers to people', async () => {

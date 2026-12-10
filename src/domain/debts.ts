@@ -1,5 +1,6 @@
 import type { CurrencyCode } from './currency';
 import { formatDateLabel, type IsoDate, parseIsoDate } from './dates';
+import { describeRate, quoteFromAmounts } from './exchange';
 import type { DebtAction, TransactionKind } from './ledger';
 import { formatMoney, type MinorUnits } from './money';
 
@@ -99,6 +100,9 @@ export type StatementSourceLine = {
   categoryName: string | null;
   /** The other account in a debt movement, such as Pocket or Bank. */
   counterAccountName: string | null;
+  /** The currency and amount on that other account, when it differs from the party's. */
+  counterCurrency?: CurrencyCode | null;
+  counterAmountMinor?: MinorUnits | null;
 };
 
 export type StatementEntry = StatementSourceLine & {
@@ -121,20 +125,39 @@ export type Statement = {
   closingMinor: MinorUnits;
 };
 
-export function describeStatementLine(line: StatementSourceLine): string {
+/**
+ * For a loan entry paid or received in another currency: what moved in cash and
+ * the rate it implies, such as "$100.00 at 1 USD = 1,590 IQD". Null otherwise.
+ */
+export function describeCrossCurrency(
+  line: Pick<StatementSourceLine, 'amountMinor' | 'counterCurrency' | 'counterAmountMinor'>,
+  currency: CurrencyCode,
+): string | null {
+  const { counterCurrency, counterAmountMinor } = line;
+  if (!counterCurrency || counterCurrency === currency || !counterAmountMinor) return null;
+  const cash = formatMoney(Math.abs(counterAmountMinor), counterCurrency);
+  const quote = quoteFromAmounts(line.amountMinor, currency, counterAmountMinor, counterCurrency);
+  return quote ? `${cash} at ${describeRate(quote)}` : cash;
+}
+
+export function describeStatementLine(line: StatementSourceLine, currency?: CurrencyCode): string {
   const via = line.counterAccountName;
-  switch (line.debtAction) {
-    case 'lend':
-      return via ? `Loan given from ${via}` : 'Loan given';
-    case 'borrow':
-      return via ? `Loan received into ${via}` : 'Loan received';
-    case 'collect':
-      return via ? `Repayment received into ${via}` : 'Repayment received';
-    case 'repay':
-      return via ? `Repayment made from ${via}` : 'Repayment made';
-    default:
-      break;
-  }
+  const cross = currency && line.debtAction ? describeCrossCurrency(line, currency) : null;
+  const action = (() => {
+    switch (line.debtAction) {
+      case 'lend':
+        return via ? `Loan given from ${via}` : 'Loan given';
+      case 'borrow':
+        return via ? `Loan received into ${via}` : 'Loan received';
+      case 'collect':
+        return via ? `Repayment received into ${via}` : 'Repayment received';
+      case 'repay':
+        return via ? `Repayment made from ${via}` : 'Repayment made';
+      default:
+        return null;
+    }
+  })();
+  if (action) return cross ? `${action}: ${cross}` : action;
   switch (line.kind) {
     case 'expense':
       // A debit here is the party's share of something you paid for; a credit is
@@ -196,7 +219,7 @@ export function buildStatement(
     totalGot += got;
     entries.push({
       ...line,
-      description: describeStatementLine(line),
+      description: describeStatementLine(line, currency),
       gaveMinor: gave,
       gotMinor: got,
       balanceMinor: balance,

@@ -239,6 +239,68 @@ describe('ledger export document', () => {
     expect(document.entries[6]).toMatchObject({ currency: 'IQD', cashChangeMinor: -1000 });
   });
 
+  it("tells a repayment received in another currency in the party's currency, with the rate", () => {
+    const base = input();
+    const settled = buildLedgerExport({
+      ...base,
+      transactions: [
+        ...base.transactions,
+        entry(
+          't-collect-iqd',
+          'transfer',
+          '2026-11-10',
+          [
+            ['ali', 'USD', -6000, 'source'],
+            ['pocket', 'IQD', 79500, 'destination'],
+          ],
+          { debtAction: 'collect' },
+        ),
+      ],
+    });
+    const row = settled.entries.find((item) => item.id === 't-collect-iqd');
+    expect(row).toMatchObject({
+      type: 'Repayment received',
+      description: 'Repayment received from Ali in IQD at 1 USD = 1,325 IQD',
+      account: 'Pocket',
+      party: 'Ali',
+      currency: 'USD',
+      amountMinor: 6000,
+      cashChangeMinor: 0,
+      partyChangeMinor: -6000,
+      otherCurrency: 'IQD',
+      otherMinor: 79500,
+      rate: '1 USD = 1,325 IQD',
+      incomeMinor: 0,
+      expenseMinor: 0,
+    });
+    expect(
+      settled.journal
+        .filter((line) => line.entryId === 't-collect-iqd')
+        .map(
+          (line) => `${line.account} | ${line.currency} ${line.debitMinor} / ${line.creditMinor}`,
+        ),
+    ).toEqual([
+      'Pocket | IQD 79500 / 0',
+      'Currency exchange | USD 6000 / 0',
+      'Ali | USD 0 / 6000',
+      'Currency exchange | IQD 0 / 79500',
+    ]);
+    // Ali's dollar balance falls by the 60.00 collected; no dinar balance appears for Ali.
+    expect(settled.parties.find((party) => party.name === 'Ali')?.balances).toEqual({ USD: 1800 });
+    for (const currency of settled.currencies) {
+      const rows = settled.trialBalance.filter((item) => item.currency === currency);
+      expect(rows.reduce((sum, item) => sum + item.debitMinor, 0)).toBe(
+        rows.reduce((sum, item) => sum + item.creditMinor, 0),
+      );
+    }
+    // In the workbook the dinars received sit under "Other amount" on the entry's row.
+    const files = readZip(buildLedgerXlsx(settled, lightColors));
+    const strings = files.get('xl/sharedStrings.xml') ?? '';
+    expect(strings).toContain('>Other amount</t>');
+    expect(strings).toContain('>Repayment received from Ali in IQD at 1 USD = 1,325 IQD</t>');
+    expect(files.get('xl/worksheets/sheet2.xml')).toMatch(/<c r="P9" s="\d+"><v>79500<\/v><\/c>/);
+  });
+
   it('writes a journal in which every entry balances in every currency', () => {
     for (const item of document.entries) {
       const lines = document.journal.filter((line) => line.entryId === item.id);

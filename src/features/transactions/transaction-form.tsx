@@ -84,6 +84,8 @@ type TransactionFormProps = {
   /** Prefills the amount, as plain decimal text, and its currency (used by "Settle balance"). */
   initialAmount?: string;
   initialCurrency?: string;
+  /** Opens a loan entry paid or received in this other currency ("Settle in USD"). */
+  initialCashCurrency?: string;
   /** A pending receipt that should be linked when the entry is saved. */
   receiptId?: string;
   transaction?: TransactionWithLines;
@@ -97,6 +99,14 @@ const KIND_OPTIONS: { value: EditableKind; label: string }[] = [
   { value: 'exchange', label: 'Exchange' },
   { value: 'debt', label: 'Loan' },
 ];
+
+/** What the party side of a settlement in another currency does to their balance. */
+const SETTLE_LABELS: Record<DebtAction, (name: string) => string> = {
+  lend: (name) => `Receivable from ${name}`,
+  borrow: (name) => `Payable to ${name}`,
+  collect: (name) => `Reduces receivable from ${name}`,
+  repay: (name) => `Reduces payable to ${name}`,
+};
 
 const DEBT_TOASTS: Record<DebtAction, string> = {
   lend: 'Loan given posted:',
@@ -129,6 +139,7 @@ export function TransactionForm({
   initialDebtAction,
   initialAmount,
   initialCurrency,
+  initialCashCurrency,
   receiptId,
   transaction,
   existingReceipts = [],
@@ -203,28 +214,44 @@ export function TransactionForm({
         : '',
   );
   const exchange = kind === 'exchange';
+  /**
+   * A loan entry whose cash moves in the other currency, such as a dinar payable
+   * settled in dollars. The party side is `currency`; the cash side the other one.
+   */
+  const [crossCurrency, setCrossCurrency] = useState<boolean>(() =>
+    existingDraft
+      ? existingDraft.kind === 'debt' &&
+        Boolean(existingDraft.cashCurrency && existingDraft.cashCurrency !== existingDraft.currency)
+      : Boolean(
+          initialKind === 'debt' &&
+          initialCashCurrency &&
+          initialCashCurrency !== currency &&
+          currencies.includes(initialCashCurrency),
+        ),
+  );
+  const settling = kind === 'debt' && crossCurrency && otherCurrency !== null && !fixedKind;
+  /** Two linked amounts and a rate: an exchange, or a settlement in another currency. */
+  const linked = exchange || settling;
   /** The two currencies of an exchange; the amount given is always in `currency`. */
   const sides = { giveCurrency: currency, receiveCurrency: otherCurrency ?? currency };
   /** The amount received and the rate of an exchange; the amount given is `amountDraft`. */
   const [exchangeState, setExchangeState] = useState<ExchangeFields>(() => {
-    const existing =
+    const second =
       existingDraft?.kind === 'transfer' &&
       existingDraft.toCurrency &&
       existingDraft.toAmountMinor !== undefined
-        ? existingDraft
-        : null;
+        ? { currency: existingDraft.toCurrency, minor: existingDraft.toAmountMinor }
+        : existingDraft?.kind === 'debt' &&
+            existingDraft.cashCurrency &&
+            existingDraft.cashAmountMinor !== undefined
+          ? { currency: existingDraft.cashCurrency, minor: existingDraft.cashAmountMinor }
+          : null;
     return startExchangeFields({
       sides,
-      give: existing ? amountDraft : '',
-      receive:
-        existing?.toCurrency && existing.toAmountMinor !== undefined
-          ? trimDraft(
-              minorToDecimalString(
-                existing.toAmountMinor,
-                getCurrency(existing.toCurrency).fractionDigits,
-              ),
-            )
-          : '',
+      give: second || crossCurrency ? amountDraft : '',
+      receive: second
+        ? trimDraft(minorToDecimalString(second.minor, getCurrency(second.currency).fractionDigits))
+        : '',
       lastRate: snapshot?.lastExchangeRate,
       primaryCurrency: currencies[0],
     });
@@ -236,7 +263,10 @@ export function TransactionForm({
     setError(null);
   };
   /** Which amount the keypad types into: the total, an exchange box or a share. */
-  const [activeField, setActiveField] = useState<'main' | 'to' | 'rate' | number>('main');
+  const [activeField, setActiveField] = useState<'main' | 'to' | 'rate' | number>(() =>
+    // "Settle in USD" opens with the balance filled in, ready for the amount paid.
+    !existingDraft && crossCurrency && amountDraft ? 'to' : 'main',
+  );
   const scrollRef = useRef<ScrollViewInstance>(null);
   /** Set when a party joins the split, so the card scrolls into view above the keypad. */
   const [scrollToSplit, setScrollToSplit] = useState(false);
@@ -390,7 +420,7 @@ export function TransactionForm({
   const parsedReceive = otherCurrency
     ? parseAmount(exchangeState.receive, getCurrency(otherCurrency).fractionDigits)
     : null;
-  const receiveMinor = exchange && parsedReceive?.ok ? parsedReceive.minor : 0;
+  const receiveMinor = linked && parsedReceive?.ok ? parsedReceive.minor : 0;
   const toAmountMinor = exchange ? receiveMinor : amountMinor;
   const fromSide: MoneySide =
     kind === 'transfer' || kind === 'exchange'
@@ -472,6 +502,27 @@ export function TransactionForm({
     setError(null);
   };
 
+  /** Turns a loan entry into one paid or received in the other currency, and back. */
+  const startSettling = () => {
+    if (!otherCurrency) return;
+    setCrossCurrency(true);
+    setExchangeState(
+      startExchangeFields({
+        sides,
+        give: amountDraft,
+        lastRate: snapshot?.lastExchangeRate,
+        primaryCurrency: currencies[0],
+      }),
+    );
+    setActiveField(amountDraft ? 'to' : 'main');
+    setError(null);
+  };
+  const stopSettling = () => {
+    setCrossCurrency(false);
+    setActiveField('main');
+    setError(null);
+  };
+
   const debtPreview = (() => {
     if (kind !== 'debt' || !person) return null;
     const current = balances.get(person.id)?.[currency] ?? 0;
@@ -524,6 +575,26 @@ export function TransactionForm({
       if (!personId) {
         setError('Choose a party.');
         return null;
+      }
+      if (settling && otherCurrency) {
+        if (receiveMinor <= 0) {
+          setError(
+            `Enter the amount ${debtGoesToPerson(debtAction) ? 'paid' : 'received'} in ${otherCurrency}, or the rate.`,
+          );
+          setActiveField('to');
+          return null;
+        }
+        return {
+          kind: 'debt',
+          action: debtAction,
+          personId,
+          accountId,
+          currency,
+          amountMinor: parsed.minor,
+          cashCurrency: otherCurrency,
+          cashAmountMinor: receiveMinor,
+          ...base,
+        };
       }
       return {
         kind: 'debt',
@@ -603,7 +674,12 @@ export function TransactionForm({
     const name = account?.name ?? 'the account';
     if (fixedKind) return `${KIND_LABELS[effectiveKind]} posted.`;
     if (kind === 'debt') {
-      return `${DEBT_TOASTS[debtAction]} ${amount} ${debtGoesToPerson(debtAction) ? 'from' : 'into'} ${name}.`;
+      const direction = debtGoesToPerson(debtAction) ? 'from' : 'into';
+      if (settling && otherCurrency) {
+        const cash = formatMoney(receiveMinor, otherCurrency, { masked });
+        return `${DEBT_TOASTS[debtAction]} ${cash} ${direction} ${name} for ${amount}.`;
+      }
+      return `${DEBT_TOASTS[debtAction]} ${amount} ${direction} ${name}.`;
     }
     if (kind === 'exchange') {
       const received = formatMoney(receiveMinor, otherCurrency ?? currency, { masked });
@@ -813,8 +889,14 @@ export function TransactionForm({
           </View>
         ) : null}
 
-        {exchange && !fixedKind ? (
+        {linked && !fixedKind ? (
           <ExchangeCard
+            giveLabel={
+              settling ? SETTLE_LABELS[debtAction](person?.name ?? 'the party') : undefined
+            }
+            receiveLabel={
+              settling ? (debtGoesToPerson(debtAction) ? 'You pay' : 'You receive') : undefined
+            }
             giveCurrency={sides.giveCurrency}
             receiveCurrency={sides.receiveCurrency}
             giveDraft={amountDraft}
@@ -877,6 +959,26 @@ export function TransactionForm({
           </View>
         )}
 
+        {kind === 'debt' && !fixedKind && otherCurrency ? (
+          <View style={styles.inlineChip}>
+            {settling ? (
+              <Chip
+                label={`Use ${currency} only`}
+                icon="close-circle"
+                size="sm"
+                onPress={stopSettling}
+              />
+            ) : (
+              <Chip
+                label={`${debtGoesToPerson(debtAction) ? 'Pay' : 'Receive'} in ${otherCurrency} instead`}
+                icon="swap-horizontal"
+                size="sm"
+                onPress={startSettling}
+              />
+            )}
+          </View>
+        ) : null}
+
         {kind === 'debt' && !fixedKind ? (
           <Card padded={false}>
             <SelectRow
@@ -931,9 +1033,9 @@ export function TransactionForm({
             label={fromLabel}
             accounts={choosable(accountId)}
             value={accountId}
-            currency={currency}
+            currency={settling ? sides.receiveCurrency : currency}
             balances={balances}
-            changeMinor={moneyAccountChange(fromSide, amountMinor)}
+            changeMinor={moneyAccountChange(fromSide, settling ? receiveMinor : amountMinor)}
             onChange={(selected) => chooseAccount(selected.id)}
             testID="from-account"
             footer={
@@ -1145,9 +1247,9 @@ export function TransactionForm({
       >
         <AmountKeypad
           value={
-            exchange && activeField === 'to'
+            linked && activeField === 'to'
               ? exchangeState.receive
-              : exchange && activeField === 'rate'
+              : linked && activeField === 'rate'
                 ? shownRate(exchangeFields, sides)
                 : typeof activeField === 'number'
                   ? (shares[activeField]?.draft ?? '')
@@ -1155,7 +1257,7 @@ export function TransactionForm({
           }
           onChange={(next) => {
             setError(null);
-            if (exchange) {
+            if (linked) {
               applyExchange(
                 activeField === 'to'
                   ? editReceive(exchangeFields, next, sides)
@@ -1173,9 +1275,9 @@ export function TransactionForm({
             } else setAmountDraft(next);
           }}
           fractionDigits={
-            exchange && activeField === 'rate'
+            linked && activeField === 'rate'
               ? RATE_MAX_DECIMALS
-              : exchange && activeField === 'to'
+              : linked && activeField === 'to'
                 ? getCurrency(sides.receiveCurrency).fractionDigits
                 : digits
           }

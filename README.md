@@ -9,6 +9,7 @@ A private, offline spending tracker for iPhone, built with Expo and React Native
 - **Receivables and payables.** Post loans given and received and their repayments, and export a statement of account for each party as a PDF or an Excel workbook, styled like the app.
 - **A nightly reminder** at the time you choose, as a daily Calendar alert (or a notification in the optional native build).
 - **Exchange currency** within an account or between two: type the amount and the rate (or both amounts), with the last rate one tap away.
+- **Settle in the other currency**: pay a dinar payable in dollars (or collect a dollar receivable in dinars) at a rate you type, in one entry.
 - **Export everything.** One Excel workbook (or CSV) with every entry, a balanced journal, a trial balance, balances and monthly totals: ready for your own analysis or to hand to an assistant for a full breakdown.
 - **Reports** by category and by month, transfers between accounts, balance adjustments, backup and restore with photos, dark mode, and an optional Face ID lock in the native build.
 - **Hide amounts with one tap.** The eye button on Home, Activity and Reports replaces every amount with dots when you show the app to someone.

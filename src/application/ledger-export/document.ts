@@ -60,10 +60,13 @@ export type LedgerEntryRow = {
   incomeMinor: MinorUnits;
   /** The part that counts as an expense in reports (your own share of a split). */
   expenseMinor: MinorUnits;
-  /** For an exchange: what was received. */
-  receivedCurrency: CurrencyCode | '';
-  receivedMinor: MinorUnits;
-  /** For an exchange, such as "1 USD = 1,310 IQD". */
+  /**
+   * The second currency of an entry: for an exchange, what was received; for a
+   * loan entry settled in another currency, the cash paid (negative) or received.
+   */
+  otherCurrency: CurrencyCode | '';
+  otherMinor: MinorUnits;
+  /** For an exchange or a settlement in another currency, such as "1 USD = 1,310 IQD". */
   rate: string;
   note: string;
   receipts: number;
@@ -211,6 +214,7 @@ function titleCase(text: string): string {
 /** The account on the other side of an entry, for the currency it does not balance in. */
 function contraAccount(
   transaction: TransactionWithLines,
+  /** An exchange, or a loan entry settled in another currency. */
   isExchange: boolean,
   categoryName: string,
 ): { account: string; accountClass: LedgerAccountClass } {
@@ -269,21 +273,27 @@ export function buildLedgerExport(input: LedgerExportInput): LedgerExportDocumen
     const main = lines.find((line) => line.role === 'main');
     const source = lines.find((line) => line.role === 'source');
     const destination = lines.find((line) => line.role === 'destination');
-    const head = main ?? source ?? lines[0];
-    if (!head) return;
-
     const moneyLines = lines.filter((line) => !isParty(line.accountId));
     const partyLines = lines.filter((line) => isParty(line.accountId));
+    // A loan entry is told in the currency of the party's balance.
+    const head = (transaction.debtAction ? partyLines[0] : undefined) ?? main ?? source ?? lines[0];
+    if (!head) return;
     const partyNames = [...new Set(partyLines.map((line) => nameOf(line.accountId)))];
     const category = transaction.categoryId
       ? (categoryById.get(transaction.categoryId)?.name ?? '')
       : '';
-    const isExchange =
+    /** Two currencies: an exchange, or a loan entry settled in another currency. */
+    const crossCurrency =
       transaction.kind === 'transfer' &&
-      !transaction.debtAction &&
       Boolean(source && destination && source.currency !== destination.currency);
+    const isExchange = crossCurrency && !transaction.debtAction;
+    const otherLine = crossCurrency
+      ? transaction.debtAction
+        ? moneyLines.find((line) => line.currency !== head.currency)
+        : destination
+      : undefined;
     const quote =
-      isExchange && source && destination
+      crossCurrency && source && destination
         ? quoteFromAmounts(
             source.amountMinor,
             source.currency,
@@ -302,6 +312,7 @@ export function buildLedgerExport(input: LedgerExportInput): LedgerExportDocumen
       const moneyLine = debtGoesToPerson(action) ? source : destination;
       type = DEBT_ACTION_INFO[action].label;
       description = DEBT_PHRASES[action](partyNames[0] ?? 'party');
+      if (otherLine) description += ` in ${otherLine.currency} at ${rate || 'an unknown rate'}`;
       account = moneyLine ? nameOf(moneyLine.accountId) : '';
     } else if (transaction.kind === 'transfer') {
       type = isExchange ? 'Exchange' : 'Transfer';
@@ -357,8 +368,8 @@ export function buildLedgerExport(input: LedgerExportInput): LedgerExportDocumen
       partyChangeMinor: sumIn(partyLines, currency),
       incomeMinor,
       expenseMinor,
-      receivedCurrency: isExchange && destination ? destination.currency : '',
-      receivedMinor: isExchange && destination ? destination.amountMinor : 0,
+      otherCurrency: otherLine ? otherLine.currency : '',
+      otherMinor: otherLine ? otherLine.amountMinor : 0,
       rate,
       note: transaction.note,
       receipts,
@@ -391,7 +402,7 @@ export function buildLedgerExport(input: LedgerExportInput): LedgerExportDocumen
       if (residual === 0) continue;
       entryLines.push({
         ...shared,
-        ...contraAccount(transaction, isExchange, category),
+        ...contraAccount(transaction, crossCurrency, category),
         currency: lineCurrency,
         debitMinor: Math.max(residual, 0),
         creditMinor: Math.max(-residual, 0),

@@ -14,12 +14,13 @@ export default function NewTransactionScreen() {
     action?: string;
     amount?: string;
     currency?: string;
+    cashCurrency?: string;
   }>();
   const kind = KINDS.find((value) => value === params.kind) ?? 'expense';
   const action = DEBT_ACTIONS.find((value) => value === params.action) as DebtAction | undefined;
   return (
     <TransactionForm
-      key={`${kind}-${params.receiptId ?? ''}-${params.personId ?? ''}-${action ?? ''}`}
+      key={`${kind}-${params.receiptId ?? ''}-${params.personId ?? ''}-${action ?? ''}-${params.cashCurrency ?? ''}`}
       mode="create"
       initialKind={kind}
       initialAccountId={params.accountId}
@@ -27,6 +28,7 @@ export default function NewTransactionScreen() {
       initialDebtAction={action}
       initialAmount={params.amount}
       initialCurrency={params.currency}
+      initialCashCurrency={params.cashCurrency}
       receiptId={params.receiptId}
     />
   );

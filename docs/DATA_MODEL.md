@@ -22,7 +22,7 @@ Added in schema version 2: `account_class` (`money` | `person`, default `money`)
 
 `id`, `kind` (`expense` | `income` | `transfer` | `opening` | `adjustment`), `posted_date` (`YYYY-MM-DD`, local calendar), `category_id` (nullable), `note`, `created_at`, `updated_at`, `deleted_at` (soft delete).
 
-Added in schema version 2: `debt_action` (`lend` | `borrow` | `collect` | `repay`, null otherwise). Debts are stored with `kind = 'transfer'` so every transfer rule and report exclusion applies unchanged.
+Added in schema version 2: `debt_action` (`lend` | `borrow` | `collect` | `repay`, null otherwise). Debts are stored with `kind = 'transfer'` so every transfer rule and report exclusion applies unchanged. A debt's party line is in the currency of the balance it changes; its cash line is usually in the same currency, and is in the other one when the balance is settled in another currency (the same two-currency shape as an exchange, no schema change).
 
 ### ledger_lines
 

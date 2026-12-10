@@ -128,6 +128,38 @@ describe('statement of account', () => {
     );
   });
 
+  it('shows the cash and the rate when a balance is settled in another currency', () => {
+    const repaid = line({
+      postedDate: '2026-12-01',
+      amountMinor: 159000,
+      debtAction: 'repay',
+      counterAccountName: 'Safe',
+      counterCurrency: 'USD',
+      counterAmountMinor: -10000,
+    });
+    expect(describeStatementLine(repaid, 'IQD')).toBe(
+      'Repayment made from Safe: $100.00 at 1 USD = 1,590 IQD',
+    );
+    // Without the statement currency, or in the same currency, the wording is unchanged.
+    expect(describeStatementLine(repaid)).toBe('Repayment made from Safe');
+    expect(
+      describeStatementLine(
+        { ...repaid, counterCurrency: 'IQD', counterAmountMinor: -159000 },
+        'IQD',
+      ),
+    ).toBe('Repayment made from Safe');
+
+    const statement = buildStatement(
+      [line({ postedDate: '2026-11-20', amountMinor: -159000, debtAction: 'borrow' }), repaid],
+      'IQD',
+    );
+    expect(statement.entries.map((entry) => entry.description)).toEqual([
+      'Loan received into Pocket',
+      'Repayment made from Safe: $100.00 at 1 USD = 1,590 IQD',
+    ]);
+    expect(statement.closingMinor).toBe(0);
+  });
+
   it('tells a share you paid for the party apart from an expense the party paid for you', () => {
     const base = line({ postedDate: '2026-10-01', amountMinor: 1800 });
     expect(

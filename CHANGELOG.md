@@ -2,6 +2,14 @@
 
 ## 1.0.0 (unreleased)
 
+### Added: settle a balance in the other currency
+
+- A party's screen has "Settle in USD" (or the other currency) next to "Settle IQD balance". It opens the repayment with the balance filled in; type what you pay or receive in the other currency, or the rate, and the other is worked out.
+- Any loan entry can switch to the other currency with "Pay in USD instead" or "Receive in USD instead", and back with "Use IQD only".
+- The party's balance moves in its own currency and your account in the other; nothing is converted or added across currencies, and it is never income or spending.
+- The statement of account, the entry's page and Activity show the cash and the rate, such as "Repayment made from Safe: $100.00 at 1 USD = 1,590 IQD". "Use last rate" offers the rate of these settlements too.
+- In the ledger export the entry is in the party's currency, with the cash under "Other amount" (renamed from "Received amount") and the rate; its journal balances through Currency exchange.
+
 ### Added: monthly budgets
 
 - Set a monthly budget for all expenses and, if you like, for individual categories, in each of your currencies.

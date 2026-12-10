@@ -28,6 +28,9 @@ type ExchangeCardProps = {
   /** The rate of the last exchange, offered as a shortcut. */
   lastRate: ExchangeQuote | null;
   onUseLastRate: () => void;
+  /** Labels for the two amounts; an exchange reads "You give" and "You receive". */
+  giveLabel?: string;
+  receiveLabel?: string;
 };
 
 /**
@@ -48,6 +51,8 @@ export function ExchangeCard({
   onFlipRate,
   lastRate,
   onUseLastRate,
+  giveLabel = 'You give',
+  receiveLabel = 'You receive',
 }: ExchangeCardProps) {
   const theme = useTheme();
   const accent = theme.colors.transfer;
@@ -112,14 +117,14 @@ export function ExchangeCard({
         },
       ]}
     >
-      {amount('give', 'You give', giveDraft, giveCurrency)}
+      {amount('give', giveLabel, giveDraft, giveCurrency)}
       <View style={styles.swapRow}>
         <View style={[styles.rule, { backgroundColor: theme.colors.border }]} />
         <PressableScale
           onPress={onSwap}
           haptic
           accessibilityRole="button"
-          accessibilityLabel={`Swap: give ${receiveCurrency} and receive ${giveCurrency}`}
+          accessibilityLabel={`Swap ${giveCurrency} and ${receiveCurrency}`}
           hitSlop={8}
           testID="exchange-swap"
           style={[
@@ -131,7 +136,7 @@ export function ExchangeCard({
         </PressableScale>
         <View style={[styles.rule, { backgroundColor: theme.colors.border }]} />
       </View>
-      {amount('receive', 'You receive', receiveDraft, receiveCurrency)}
+      {amount('receive', receiveLabel, receiveDraft, receiveCurrency)}
 
       <View
         style={[

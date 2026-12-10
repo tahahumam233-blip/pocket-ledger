@@ -49,7 +49,7 @@ Run on a real phone after changes to screens, storage or notifications.
 - [ ] Dark mode follows the system and the manual setting.
 - [ ] App lock: enable, background the app, return; the lock screen appears and biometrics unlock it.
 - [ ] Settings, Export ledger, Excel workbook: the file has the sheets Summary, Entries, Journal, Trial balance, Accounts, Parties, Categories and Monthly. Summary balances match Home; in Journal and Trial balance total debits equal total credits in each currency; heading rows stay in view and can be filtered.
-- [ ] Entries: a split shows the full payment, the cash change, the receivable change and only your share under Counts as expense; an exchange shows what was given, what was received and the rate; deleted entries are absent.
+- [ ] Entries: a split shows the full payment, the cash change, the receivable change and only your share under Counts as expense; an exchange shows what was given, what was received and the rate; a repayment settled in the other currency is in the party's currency with the cash under Other amount and the rate, and its journal balances through Currency exchange; deleted entries are absent.
 - [ ] Export ledger, CSV: one table with a row per journal line; opens in a spreadsheet with correct amounts and currencies.
 - [ ] Hand the exported workbook to an assistant and ask for a breakdown; its totals match Reports.
 - [ ] Erase all data returns to onboarding.
@@ -74,6 +74,9 @@ Run on a real phone after changes to screens, storage or notifications.
 - [ ] On the party, "Receive" proposes "Repayment received" while the balance is receivable; the receivable drops.
 - [ ] "Expense paid by party" posts an expense that appears in Reports and credits the party.
 - [ ] "Settle USD balance" prefills the exact amount and leaves a nil balance.
+- [ ] With an IQD payable, "Settle in USD" opens a repayment made with the balance filled in: type the dollars paid (or the rate) and the other box follows. "Paid from" shows the account's dollar balance before and after. Save: the IQD balance is nil, no USD balance appears for the party, and the account drops in dollars only.
+- [ ] The statement line reads "Repayment made from Safe: $100.00 at 1 USD = 1,590 IQD"; the entry shows You paid, Posted to the party and the rate; Edit reopens it in USD; "Use IQD only" turns it back into a dinar repayment. Reports are unchanged and the next exchange offers its rate.
+- [ ] In a new loan entry, "Pay in USD instead" (or "Receive in USD instead") switches the cash side to the other currency.
 - [ ] Statement: periods change the opening balance b/f; Debit and Credit labels and Dr/Cr running balances are correct; opening + total debits − total credits = closing balance c/f, which matches the party balance.
 - [ ] Export statement opens a sheet with PDF and Excel (and "Send as a text message instead"). PDF: the share sheet offers a file named Statement-Name-USD-date.pdf; it shows the blue card with the party, period and closing balance, four summary tiles, the table with Dr/Cr balances, totals and the balance in words; text can be selected; a long statement continues on further pages with the table heading and page numbers.
 - [ ] Excel: the file opens in Excel, Numbers or Google Sheets with a blue heading row, real dates and numbers (sorting and summing work), totals as formulas and the heading row frozen.

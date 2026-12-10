@@ -63,16 +63,23 @@ export function createReportsRepository(db: SqlExecutor) {
         note: string;
         category_name: string | null;
         counter_account_name: string | null;
+        counter_currency: string | null;
+        counter_amount_minor: number | null;
       }>(
+        // The counter line is the cash or bank line of the entry when there is one.
         `SELECT t.id AS transaction_id, t.posted_date, t.created_at, t.kind, t.debt_action,
                 l.amount_minor, t.note, c.name AS category_name,
-                (SELECT a2.name FROM ledger_lines l2 JOIN accounts a2 ON a2.id = l2.account_id
-                 WHERE l2.transaction_id = t.id AND l2.id <> l.id
-                 ORDER BY CASE WHEN a2.account_class = 'money' THEN 0 ELSE 1 END, l2.rowid
-                 LIMIT 1) AS counter_account_name
+                a2.name AS counter_account_name, l2.currency AS counter_currency,
+                l2.amount_minor AS counter_amount_minor
          FROM ledger_lines l
          JOIN transactions t ON t.id = l.transaction_id
          LEFT JOIN categories c ON c.id = t.category_id
+         LEFT JOIN ledger_lines l2 ON l2.id = (
+           SELECT l3.id FROM ledger_lines l3 JOIN accounts a3 ON a3.id = l3.account_id
+           WHERE l3.transaction_id = t.id AND l3.id <> l.id
+           ORDER BY CASE WHEN a3.account_class = 'money' THEN 0 ELSE 1 END, l3.rowid
+           LIMIT 1)
+         LEFT JOIN accounts a2 ON a2.id = l2.account_id
          WHERE l.account_id = ? AND l.currency = ? AND t.deleted_at IS NULL
          ORDER BY t.posted_date ASC, t.created_at ASC, t.id ASC`,
         [accountId, currency],
@@ -87,6 +94,8 @@ export function createReportsRepository(db: SqlExecutor) {
         note: row.note,
         categoryName: row.category_name,
         counterAccountName: row.counter_account_name,
+        counterCurrency: row.counter_currency,
+        counterAmountMinor: row.counter_amount_minor,
       }));
     },
 

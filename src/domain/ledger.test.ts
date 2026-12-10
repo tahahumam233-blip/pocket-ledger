@@ -545,6 +545,130 @@ describe('debts', () => {
       note: 'Car repair',
     });
   });
+
+  it('settles a balance in another currency with both amounts as entered', () => {
+    const repay = validateDraft(
+      {
+        kind: 'debt',
+        action: 'repay',
+        personId: 'ali',
+        accountId: 'pocket',
+        currency: 'IQD',
+        amountMinor: 159000,
+        cashCurrency: 'USD',
+        cashAmountMinor: 10000,
+        ...base,
+      },
+      context,
+    );
+    expect(repay).toEqual({
+      ok: true,
+      kind: 'transfer',
+      debtAction: 'repay',
+      categoryId: null,
+      lines: [
+        { accountId: 'pocket', currency: 'USD', amountMinor: -10000, role: 'source' },
+        { accountId: 'ali', currency: 'IQD', amountMinor: 159000, role: 'destination' },
+      ],
+    });
+    // Like an exchange: money leaves in one currency and the balance moves in the other.
+    if (repay.ok) expect(isBalancedTransfer(repay.lines)).toBe(true);
+
+    const collect = validateDraft(
+      {
+        kind: 'debt',
+        action: 'collect',
+        personId: 'ali',
+        accountId: 'bank',
+        currency: 'USD',
+        amountMinor: 5000,
+        cashCurrency: 'IQD',
+        cashAmountMinor: 79500,
+        ...base,
+      },
+      context,
+    );
+    expect(collect.ok && collect.lines).toEqual([
+      { accountId: 'ali', currency: 'USD', amountMinor: -5000, role: 'source' },
+      { accountId: 'bank', currency: 'IQD', amountMinor: 79500, role: 'destination' },
+    ]);
+  });
+
+  it('asks for the cash amount when settling in another currency', () => {
+    const codes = (draft: Parameters<typeof validateDraft>[0]) => {
+      const result = validateDraft(draft, context);
+      return result.ok ? [] : result.errors.map((error) => error.code);
+    };
+    const debt = {
+      kind: 'debt' as const,
+      action: 'repay' as const,
+      personId: 'ali',
+      accountId: 'pocket',
+      currency: 'IQD',
+      amountMinor: 159000,
+      ...base,
+    };
+    expect(codes({ ...debt, cashCurrency: 'USD' })).toEqual(['cash_amount_required']);
+    expect(codes({ ...debt, cashCurrency: 'USD', cashAmountMinor: 0 })).toEqual([
+      'amount_not_positive',
+    ]);
+    expect(codes({ ...debt, cashCurrency: 'EUR', cashAmountMinor: 100 })).toContain(
+      'currency_unknown',
+    );
+    // Naming the same currency is an ordinary settlement and ignores the cash amount.
+    const same = validateDraft({ ...debt, cashCurrency: 'IQD', cashAmountMinor: 1 }, context);
+    expect(same.ok && same.lines.map((entry) => entry.amountMinor)).toEqual([-159000, 159000]);
+  });
+
+  it('round-trips a debt settled in another currency into an editable draft', () => {
+    const stored: TransactionWithLines = {
+      id: 't10',
+      kind: 'transfer',
+      debtAction: 'repay',
+      postedDate: '2026-12-01',
+      categoryId: null,
+      note: '',
+      createdAt: '',
+      updatedAt: '',
+      deletedAt: null,
+      lines: [
+        {
+          id: 'a',
+          transactionId: 't10',
+          accountId: 'pocket',
+          currency: 'USD',
+          amountMinor: -10000,
+          role: 'source',
+        },
+        {
+          id: 'b',
+          transactionId: 't10',
+          accountId: 'ali',
+          currency: 'IQD',
+          amountMinor: 159000,
+          role: 'destination',
+        },
+      ],
+    };
+    const draft = draftFromTransaction(stored);
+    expect(draft).toEqual({
+      kind: 'debt',
+      action: 'repay',
+      personId: 'ali',
+      accountId: 'pocket',
+      currency: 'IQD',
+      amountMinor: 159000,
+      cashCurrency: 'USD',
+      cashAmountMinor: 10000,
+      postedDate: '2026-12-01',
+      note: '',
+    });
+    const again = draft && validateDraft(draft, context);
+    expect(again && again.ok && again.lines).toEqual([
+      { accountId: 'pocket', currency: 'USD', amountMinor: -10000, role: 'source' },
+      { accountId: 'ali', currency: 'IQD', amountMinor: 159000, role: 'destination' },
+    ]);
+  });
 });
 
 describe('moneyAccountChange', () => {

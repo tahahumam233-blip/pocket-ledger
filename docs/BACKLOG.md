@@ -16,7 +16,6 @@ Not started; recorded so nothing is forgotten.
 - Reports: weekday breakdown and per-account spending.
 - Purge of soft-deleted transactions older than a chosen age (repository support exists).
 - Remember the usual account per category (for example Rent from Bank), or a setting to always ask for the account with nothing preselected.
-- Settle a debt in the other currency (an exchange on the person's account).
 - Calendar alert for a person's "settle by" date in the web app.
 - Per-loan due dates and interest on loans.
 - Statement PDF in the native iOS build for names in scripts Helvetica lacks (Arabic, for example): the web app draws those pages, the native build currently shows "?" for such characters. Use expo-print or an embedded font.

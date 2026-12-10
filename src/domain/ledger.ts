@@ -164,8 +164,17 @@ export type DebtDraft = {
   personId: string;
   /** Your money account the cash comes from or goes into. */
   accountId: string;
+  /** The currency of the party's balance this entry changes. */
   currency: CurrencyCode;
+  /** What the entry posts to the party, in `currency`. */
   amountMinor: MinorUnits;
+  /**
+   * Set when the money moves in another currency, such as a dinar payable
+   * settled in dollars: the currency paid or received in cash.
+   */
+  cashCurrency?: CurrencyCode;
+  /** Required with `cashCurrency`: the amount paid or received in it. */
+  cashAmountMinor?: MinorUnits;
   postedDate: IsoDate;
   note: string;
 };
@@ -197,6 +206,7 @@ export type DraftErrorCode =
   | 'category_archived'
   | 'currency_unknown'
   | 'exchange_amount_required'
+  | 'cash_amount_required'
   | 'person_required'
   | 'not_a_person'
   | 'person_not_allowed'
@@ -529,12 +539,28 @@ export function validateDraft(draft: TransactionDraft, context: DraftContext): D
       }
       checkCurrency(context, draft.currency, 'currency', errors);
       checkPositiveAmount(draft.amountMinor, 'amountMinor', errors);
+      // Paid or received in another currency: the cash side carries its own amount.
+      const cashCurrency = draft.cashCurrency ?? draft.currency;
+      let cashAmount = draft.amountMinor;
+      if (cashCurrency !== draft.currency) {
+        checkCurrency(context, cashCurrency, 'cashCurrency', errors);
+        if (draft.cashAmountMinor === undefined) {
+          errors.push({
+            field: 'cashAmountMinor',
+            code: 'cash_amount_required',
+            message: `Enter the amount ${debtGoesToPerson(draft.action) ? 'paid' : 'received'} in ${cashCurrency}.`,
+          });
+        } else {
+          checkPositiveAmount(draft.cashAmountMinor, 'cashAmountMinor', errors);
+          cashAmount = draft.cashAmountMinor;
+        }
+      }
       if (errors.length > 0) return { ok: false, errors };
       const toPerson = debtGoesToPerson(draft.action);
       const moneyLine: LineInput = {
         accountId: draft.accountId,
-        currency: draft.currency,
-        amountMinor: toPerson ? -draft.amountMinor : draft.amountMinor,
+        currency: cashCurrency,
+        amountMinor: toPerson ? -cashAmount : cashAmount,
         role: toPerson ? 'source' : 'destination',
       };
       const personLine: LineInput = {
@@ -581,7 +607,7 @@ export function assertValidDraft(draft: TransactionDraft, context: DraftContext)
   return result;
 }
 
-/** Same-currency transfers must net to zero; exchanges carry two currencies. */
+/** Same-currency transfers must net to zero; exchanges and settlements in another currency carry two. */
 export function isBalancedTransfer(lines: readonly Pick<LedgerLine, 'currency' | 'amountMinor'>[]) {
   if (lines.length !== 2) return false;
   const [source, destination] = lines as [LedgerLine, LedgerLine];
@@ -625,6 +651,9 @@ export function draftFromTransaction(transaction: TransactionWithLines): Transac
       accountId: moneyLine.accountId,
       currency: personLine.currency,
       amountMinor: Math.abs(personLine.amountMinor),
+      ...(moneyLine.currency !== personLine.currency
+        ? { cashCurrency: moneyLine.currency, cashAmountMinor: Math.abs(moneyLine.amountMinor) }
+        : {}),
       postedDate,
       note,
     };

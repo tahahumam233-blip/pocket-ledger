@@ -31,7 +31,8 @@ export const LEDGER_EXPORT_NOTES = [
   'Accounts, Parties, Categories: balances and totals per currency. A party balance is a receivable when they owe you and a payable when you owe them.',
   'Monthly: income, expenses and net income for each month and currency.',
   'Budgets: each monthly budget against what was spent in the month of export, your own share of splits only. "All expenses" covers every category in that currency.',
-  'Amounts in different currencies are never added together. An exchange shows what was given and what was received; its rate is the ratio of the two.',
+  'Amounts in different currencies are never added together. An exchange shows what was given and, under "Other amount", what was received; its rate is the ratio of the two.',
+  'A loan or repayment settled in another currency is shown in the currency of the party\'s balance, with the cash paid (negative) or received under "Other amount" and the rate between them. In the journal it balances through Currency exchange.',
   "A split expense counts only your own share as an expense; each party's share is a receivable from them.",
   'Deleted entries and receipt photos are not part of this file.',
 ] as const;
@@ -208,8 +209,8 @@ export function buildLedgerXlsx(document: LedgerExportDocument, theme: DocumentT
     'Receivable/payable change',
     'Counts as income',
     'Counts as expense',
-    'Received currency',
-    'Received amount',
+    'Other currency',
+    'Other amount',
     'Rate',
     'Note',
     'Receipts',
@@ -219,7 +220,7 @@ export function buildLedgerXlsx(document: LedgerExportDocument, theme: DocumentT
   const entryRows: XlsxRow[] = [
     header(
       entryLabels,
-      numeric(['Amount', 'Cash', 'Receivable', 'Counts', 'Received amount', 'Receipts']),
+      numeric(['Amount', 'Cash', 'Receivable', 'Counts', 'Other amount', 'Receipts']),
     ),
     ...document.entries.map((entry) => ({
       cells: [
@@ -237,9 +238,9 @@ export function buildLedgerXlsx(document: LedgerExportDocument, theme: DocumentT
         money(entry.partyChangeMinor, entry.currency),
         money(entry.incomeMinor, entry.currency, { style: { ...body, color: theme.income } }),
         money(entry.expenseMinor, entry.currency, { style: { ...body, color: theme.expense } }),
-        text(entry.receivedCurrency, muted),
-        entry.receivedCurrency
-          ? money(entry.receivedMinor, entry.receivedCurrency)
+        text(entry.otherCurrency, muted),
+        entry.otherCurrency
+          ? money(entry.otherMinor, entry.otherCurrency)
           : { type: 'blank' as const, style: body },
         afterFigures(entry.rate),
         text(entry.note, { ...muted, wrap: true }),

@@ -12,7 +12,7 @@ import { ReceiptThumbnail } from '@/components/receipt-thumbnail';
 import { Screen } from '@/components/screen';
 import { askConfirm } from '@/platform/confirm';
 import { useTheme } from '@/design';
-import { formatLongDate } from '@/domain';
+import { debtGoesToPerson, formatLongDate } from '@/domain';
 import { haptics } from '@/platform/haptics';
 import { useLedgerStore } from '@/state/ledger-store';
 import { showToast } from '@/state/toast-store';
@@ -118,7 +118,49 @@ export default function TransactionDetailScreen() {
       </View>
 
       <Card padded={false}>
-        {view.rate && source && destination ? (
+        {view.rate && transaction.debtAction && source && destination ? (
+          (() => {
+            const toParty = debtGoesToPerson(transaction.debtAction);
+            const moneyLine = toParty ? source : destination;
+            const partyLine = toParty ? destination : source;
+            const partyName = lookup.accounts.get(partyLine.accountId)?.name ?? 'party';
+            return (
+              <>
+                <ListRow
+                  title={toParty ? 'You paid' : 'You received'}
+                  subtitle={`${toParty ? 'From' : 'Into'} ${lookup.accounts.get(moneyLine.accountId)?.name ?? 'Account'}`}
+                  trailing={
+                    <MoneyText
+                      amountMinor={Math.abs(moneyLine.amountMinor)}
+                      currency={moneyLine.currency}
+                      variant="amountSmall"
+                    />
+                  }
+                  chevron={false}
+                />
+                <ListRow
+                  title={`Posted to ${partyName}`}
+                  subtitle={partyLine.amountMinor > 0 ? 'Debit' : 'Credit'}
+                  trailing={
+                    <MoneyText
+                      amountMinor={Math.abs(partyLine.amountMinor)}
+                      currency={partyLine.currency}
+                      variant="amountSmall"
+                    />
+                  }
+                  onPress={() =>
+                    router.push({ pathname: '/person/[id]', params: { id: partyLine.accountId } })
+                  }
+                />
+                <ListRow
+                  title="Rate"
+                  trailing={<AppText variant="bodyMedium">{view.rate}</AppText>}
+                  chevron={false}
+                />
+              </>
+            );
+          })()
+        ) : view.rate && source && destination ? (
           <>
             <ListRow
               title="You gave"
